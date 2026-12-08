@@ -3,6 +3,6 @@
 import scientific from "./scientific/index.js";
 import statistics from "./statistics/index.js";
 import graph from "./graph/index.js";
-// import linearAlgebra from "./linear-algebra/index.js";   ← future tab
+import linearAlgebra from "./linear-algebra/index.js";
 
-export const tabs = [scientific, statistics, graph];
+export const tabs = [scientific, statistics, graph, linearAlgebra];

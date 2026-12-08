@@ -3,7 +3,7 @@ import { escapeHtml } from "../ui/dom.js";
 
 const SYMBOLS = { pi: "π", Infinity: "∞", theta: "θ", lambda: "λ", mu: "μ", sigma: "σ", chi2: "χ²", Ans: "Ans" };
 const OPS = { "*": "·", "-": "−", "<=": "≤", ">=": "≥", "!=": "≠", "==": "=" };
-const FN_NAMES = { asin: "sin⁻¹", acos: "cos⁻¹", atan: "tan⁻¹", asinh: "sinh⁻¹", acosh: "cosh⁻¹", atanh: "tanh⁻¹", log10: "log", chi2pdf: "χ²pdf", chi2cdf: "χ²cdf", invChi2: "invχ²" };
+const FN_NAMES = { listToMatr: "List▸matr", matrToList: "Matr▸list", asin: "sin⁻¹", acos: "cos⁻¹", atan: "tan⁻¹", asinh: "sinh⁻¹", acosh: "cosh⁻¹", atanh: "tanh⁻¹", log10: "log", chi2pdf: "χ²pdf", chi2cdf: "χ²cdf", invChi2: "invχ²" };
 
 /** Convert a math.js node tree to HTML. */
 export function toHtml(node) {
@@ -22,6 +22,7 @@ function render(node) {
       if (node.value === Infinity) return "∞";
       return escapeHtml(String(node.value)).replace(/e\+?(-?\d+)$/i, "·10<sup>$1</sup>");
     case "SymbolNode":
+      if (/^_M[A-J]$/.test(node.name)) return wrap(`[${node.name[2]}]`, "pv mat-name");
       return wrap(escapeHtml(SYMBOLS[node.name] ?? node.name), "pv");
     case "ParenthesisNode":
       return paren(render(node.content));
@@ -30,6 +31,7 @@ function render(node) {
     case "FunctionNode":
       return renderFn(node);
     case "ArrayNode":
+      if (node.items.length && node.items.every((it) => it.type === "ArrayNode")) return "[" + node.items.map((r) => "[" + r.items.map(render).join(", ") + "]").join(", ") + "]";
       return "{" + node.items.map(render).join(", ") + "}";
     case "AssignmentNode":
       return `${render(node.object)}${node.index ? render(node.index) : ""} = ${render(node.value)}`;
@@ -50,6 +52,7 @@ function renderOp(node) {
   const [a, b] = node.args;
   if (node.fn === "unaryMinus") return "−" + render(a);
   if (node.fn === "unaryPlus") return "+" + render(a);
+  if (node.op === "'") return render(a) + "ᵀ";
   const op0 = node.op.replace(/^\.(?=[*\/^])/, "");
   if (op0 === "/") {
     return `<span class="frac"><span class="num">${render(strip(a))}</span><span class="den">${render(strip(b))}</span></span>`;

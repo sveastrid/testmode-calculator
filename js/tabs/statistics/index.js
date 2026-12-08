@@ -16,6 +16,7 @@ const SECTIONS = [data, describe, probability, distributions, intervals, tests, 
 export default {
   id: "statistics",
   label: "Statistics",
+  shortLabel: "Stats",
   icon: "📊",
   functions: (core) => statFunctions(core),
   sections: SECTIONS.map((s) => ({ id: s.id, label: s.label, flag: s.flag })),

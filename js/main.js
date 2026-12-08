@@ -35,8 +35,9 @@ const buttons = {};
 const paneEls = {};
 
 for (const tab of tabs) {
-  buttons[tab.id] = h("button", { class: "tab", role: "tab", id: `tab-${tab.id}`, "aria-controls": `pane-${tab.id}`, onclick: () => show(tab.id) },
-    h("span", { class: "tab-icon", "aria-hidden": "true" }, tab.icon || ""), h("span", { class: "tab-label" }, tab.label));
+  buttons[tab.id] = h("button", { class: "tab", role: "tab", id: `tab-${tab.id}`, "aria-label": tab.label, "aria-controls": `pane-${tab.id}`, onclick: () => show(tab.id) },
+    h("span", { class: "tab-icon", "aria-hidden": "true" }, tab.icon || ""), h("span", { class: "tab-label" }, tab.label),
+    tab.shortLabel ? h("span", { class: "tab-label-short", "aria-hidden": "true" }, tab.shortLabel) : null);
   paneEls[tab.id] = h("section", { class: "pane", id: `pane-${tab.id}`, role: "tabpanel", "aria-labelledby": `tab-${tab.id}`, hidden: true });
   tabBar.append(buttons[tab.id]);
   panes.append(paneEls[tab.id]);
@@ -86,7 +87,7 @@ function renderHistoryPanel(body) {
     items.length ? h("ol", { class: "history-list" }, items.map((it) => h("li", {},
       h("button", { class: "hist-row", onclick: () => { show("scientific"); const inp = document.querySelector(".sci-input"); inp.value = it.input; inp.dispatchEvent(new Event("input")); historyPanel.close(); } },
         it.html ? h("span", { class: "pretty", html: it.html }) : h("span", {}, it.input),
-        h("span", { class: it.error ? "err" : "out" }, it.output))))) : h("p", { class: "muted" }, "No calculations yet."),
+        it.outHtml ? h("span", { class: "out mat-scroll", html: it.outHtml }) : h("span", { class: it.error ? "err" : "out" }, it.output))))) : h("p", { class: "muted" }, "No calculations yet."),
     h("button", { class: "btn", onclick: () => { core.history.clear(); renderHistoryPanel(body); } }, "Clear history"));
 }
 
@@ -108,8 +109,8 @@ function renderSettings(body) {
       h("p", { class: "small muted" }, "Set a seed to get the same random numbers again (for example so a whole class gets the same sample)."),
       h("button", { class: "btn small", onclick: () => { const v = prompt("Seed (any whole number)"); if (v !== null && v.trim()) { core.state.seed = Math.floor(+v); core.random.seed(core.state.seed); core.scheduleSave(); toast(`Seed set to ${core.state.seed}`); } } }, "Set seed")),
     h("fieldset", { class: "setting" }, h("legend", {}, "Saved work"),
-      h("p", { class: "small muted" }, "Lists, variables, history and graphs are saved on this device only, so they survive a page reload."),
-      h("button", { class: "btn danger small", onclick: () => { if (confirm("Erase all lists, variables, history and graphs on this device?")) { clearState(); location.reload(); } } }, "Erase everything")),
+      h("p", { class: "small muted" }, "Lists, matrices, variables, history and graphs are saved on this device only, so they survive a page reload."),
+      h("button", { class: "btn danger small", onclick: () => { if (confirm("Erase all lists, matrices, variables, history and graphs on this device?")) { clearState(); location.reload(); } } }, "Erase everything")),
     h("p", { class: "small muted" }, `Test mode: ${core.policy.current.name}.`));
   // The "exact" radio stores booleans.
   body.querySelectorAll('input[name="exact"]').forEach((el) => { el.checked = String(s.exact) === el.value; el.onchange = () => set("exact", el.value === "true"); });
@@ -144,7 +145,8 @@ function renderHelp(body) {
         h("li", {}, "Lists use braces {1, 2, 3}. Lists L1–L6 and your own named lists work in every function, for example mean(L1)."),
         h("li", {}, "Use ∞ or Infinity for no bound: normalcdf(1.5, ∞)."),
         h("li", {}, "Fractions: 3/4 ▸Frac. Mixed numbers: 2 1/3 means 2⅓."),
-        h("li", {}, "Ans is the last answer. On an empty line, pressing an operator starts from Ans."))),
+        h("li", {}, "Ans is the last answer. On an empty line, pressing an operator starts from Ans."),
+        h("li", {}, "Matrices: [A] to [J] (enter them on the Matrices tab, or type [[1,2],[3,4]]→[A]). [A]*[B] is the matrix product, [A]⁻¹ the inverse and [A]ᵀ the transpose. Lists {…} still work item by item."))),
     q, list);
   draw();
   setTimeout(() => q.focus(), 50);
