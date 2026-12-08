@@ -2,7 +2,8 @@
 // function such as normalcdf(…) also works when typed on the Scientific tab.
 // Built on math.js (vendor/math.js), loaded as a global by index.html.
 import { toHtml } from "./pretty.js";
-import { formatValue, fractionText } from "./format.js";
+import { formatValue, fractionText, matrixHtml } from "./format.js";
+import { inverse, identity } from "../math/linalg.js";
 
 const TRIG = ["sin", "cos", "tan", "sec", "csc", "cot"];
 const INV_TRIG = ["asin", "acos", "atan"];
@@ -13,6 +14,10 @@ export class CalcError extends Error {}
 /** Turn calculator-style typing into math.js syntax. */
 export function preprocess(text) {
   let s = text;
+  // Named matrices [A]–[J] (TI-84 style) become the symbols _MA … _MJ.
+  s = s.replace(/\[\s*([A-J])\s*\]/g, "_M$1");
+  s = s.replace(/List\s*▸\s*matr/g, "listToMatr").replace(/Matr\s*▸\s*list/g, "matrToList");
+  s = s.replace(/ᵀ/g, "'");
   s = s.replace(/χ²/g, "chi2").replace(/χ2/g, "chi2");
   s = s.replace(/(sin|cos|tan)h⁻¹/g, "a$1h").replace(/(sin|cos|tan)⁻¹/g, "a$1");
   s = s.replace(/×/g, "*").replace(/÷/g, "/").replace(/[−–]/g, "-").replace(/·/g, "*");
@@ -26,10 +31,17 @@ export function preprocess(text) {
   s = s.replace(/∛\s*(\d+(?:\.\d+)?|[A-Za-z]\w*)/g, "cbrt($1)").replace(/∛/g, "cbrt");
   s = s.replace(/⁻¹/g, "^(-1)").replace(/²/g, "^2").replace(/³/g, "^3");
   s = s.replace(/\{/g, "[").replace(/\}/g, "]");
-  // Lists work element by element, like a TI-84: {1,2,3}^2 = {1,4,9}.
-  s = s.replace(/(?<!\.)\^/g, ".^").replace(/(?<!\.)\*/g, ".*").replace(/(?<![.\/])\/(?!\/)/g, "./");
+  // *, / and ^ are left as typed. Engine.parse() routes them to calcMul,
+  // calcDiv and calcPow, which work item by item on lists ({1,2,3}^2 = {1,4,9},
+  // like a TI-84) and use the matrix rules on matrices ([A]*[B], [A]⁻¹).
   return s;
 }
+
+/** Operators the engine handles itself, so lists and matrices each get the right rule. */
+const OP_ROUTES = { multiply: "calcMul", divide: "calcDiv", pow: "calcPow", add: "calcAdd", subtract: "calcSub" };
+const MATRIX_SYMBOL = /^_M([A-J])$/;
+const is2D = (x) => Array.isArray(x) && x.length > 0 && Array.isArray(x[0]);
+const dimText = (x) => (is2D(x) ? `${x.length}×${x[0].length}` : `${x.length}-item`);
 
 function friendly(err) {
   const m = String(err?.message || err);
@@ -43,6 +55,7 @@ function friendly(err) {
   if ((r = m.match(/Too many arguments in function (\S+)/))) return `${r[1]} was given too many inputs.`;
   if (/Unexpected type of argument/.test(m)) return "One of the inputs has the wrong type (for example a list where a number is needed).";
   if (/Value expected/.test(m)) return "A number is missing.";
+  if (/Dimension mismatch|shape mismatch|not possible to broadcast/.test(m)) return "The sizes don't match. Lists must have the same length, and matrices must have sizes that fit the operation.";
   return m.replace(/\(char \d+\)/, "").trim();
 }
 
@@ -55,6 +68,11 @@ class CalcScope {
     const o = this.engine.overrides[name];
     if (o) return o;
     if (name === "Ans") return this.core.state.ans;
+    const mm = MATRIX_SYMBOL.exec(name);
+    if (mm) {
+      if (!this.core.matrices.has(mm[1])) throw new CalcError(`[${mm[1]}] is empty. Enter it on the Matrices page first.`);
+      return this.core.matrices.get(mm[1]);
+    }
     if (this.engine.userFns.has(name)) return this.engine.userFns.get(name).fn;
     if (name in this.core.state.vars) return this.core.state.vars[name];
     if (this.core.lists.has(name)) return this.core.lists.get(name);
@@ -98,11 +116,82 @@ export class Engine {
     m.config({ matrix: "Array", number: "number", precision: 64 });
     this.math = m;
     this.catalog = new Map(); // name → { name, args, help, example, category, tab, flag }
+    this.guarded = new Map(); // math.js built-ins that a test-mode flag can lock: name → { tab, flag }
     this.userFns = new Map(); // name → { fn, text }
     this.scope = new CalcScope(this);
     this.overrides = {};
     this.buildOverrides();
+    this.installOperators();
     core.on("settings", () => this.buildOverrides());
+  }
+
+  /**
+   * *, /, ^, + and − for numbers, lists and matrices.
+   * - numbers: ordinary arithmetic
+   * - lists (1D): item by item, like a TI-84 ({1,2}*{3,4} = {3,8})
+   * - matrices (2D): matrix rules ([A]*[B] is the matrix product, [A]^-1 the inverse)
+   */
+  installOperators() {
+    const m = this.math;
+    const policy = this.core.policy;
+    const B = { multiply: m.multiply, dotMultiply: m.dotMultiply, divide: m.divide, dotDivide: m.dotDivide, pow: m.pow, dotPow: m.dotPow, add: m.add, subtract: m.subtract };
+    const inv = (M) => {
+      if (!policy.allows("linear-algebra", "inverse")) throw new CalcError("Matrix inverses are turned off for this test");
+      if (M.length !== M[0].length) throw new CalcError(`A ${dimText(M)} matrix has no inverse: only square matrices do`);
+      try { return inverse(M); } catch (e) { throw new CalcError(e.message.replace(/^The matrix/, "This matrix")); }
+    };
+    const matMul = (a, b) => {
+      if (a[0].length !== b.length) throw new CalcError(`Can't multiply a ${dimText(a)} by a ${dimText(b)} matrix: the columns of the first must match the rows of the second`);
+      return B.multiply(a, b);
+    };
+    const sameSize = (a, b, verb) => {
+      if (is2D(a) && is2D(b) && (a.length !== b.length || a[0].length !== b[0].length)) throw new CalcError(`Can't ${verb} a ${dimText(a)} and a ${dimText(b)} matrix: they must be the same size`);
+      if (Array.isArray(a) && Array.isArray(b) && !is2D(a) && !is2D(b) && a.length !== b.length) throw new CalcError(`Can't ${verb} lists of different lengths (${a.length} and ${b.length})`);
+    };
+    const ops = {
+      calcMul: (a, b) => {
+        if (typeof a === "number" && typeof b === "number") return a * b;
+        const A2 = is2D(a), B2 = is2D(b);
+        if (A2 && B2) return matMul(a, b);
+        if ((A2 && Array.isArray(b)) || (B2 && Array.isArray(a))) {
+          // Matrix × vector (a list counts as a column vector).
+          const col = A2 ? b : a;
+          if (A2 && a[0].length !== col.length) throw new CalcError(`Can't multiply a ${dimText(a)} matrix by a vector with ${col.length} entries`);
+          return B.multiply(a, b);
+        }
+        if (Array.isArray(a) && Array.isArray(b)) return B.dotMultiply(a, b);
+        return B.multiply(a, b);
+      },
+      calcDiv: (a, b) => {
+        if (typeof a === "number" && typeof b === "number") return a / b;
+        if (is2D(b)) return ops.calcMul(a, inv(b));
+        if (Array.isArray(a) || Array.isArray(b)) return B.dotDivide(a, b);
+        return B.divide(a, b);
+      },
+      calcPow: (a, b) => {
+        if (typeof a === "number" && typeof b === "number") return a >= 0 || Number.isInteger(b) ? Math.pow(a, b) : B.pow(a, b);
+        if (is2D(a)) {
+          if (typeof b !== "number" || !Number.isInteger(b)) throw new CalcError("A matrix can only be raised to a whole-number power, such as [A]^2 or [A]⁻¹");
+          if (a.length !== a[0].length) throw new CalcError(`Only square matrices have powers, and this one is ${dimText(a)}`);
+          let base = b < 0 ? inv(a) : a, n = Math.abs(b), out = identity(a.length);
+          while (n > 0) { if (n & 1) out = B.multiply(out, base); n >>= 1; if (n) base = B.multiply(base, base); }
+          return out;
+        }
+        if (Array.isArray(a) || Array.isArray(b)) return B.dotPow(a, b);
+        return B.pow(a, b);
+      },
+      calcAdd: (a, b) => {
+        if (typeof a === "number" && typeof b === "number") return a + b;
+        sameSize(a, b, "add");
+        return B.add(a, b);
+      },
+      calcSub: (a, b) => {
+        if (typeof a === "number" && typeof b === "number") return a - b;
+        sameSize(a, b, "subtract");
+        return B.subtract(a, b);
+      },
+    };
+    m.import(ops, { override: true });
   }
 
   /** Angle-mode-aware trig and calculator-style log/ln. */
@@ -153,7 +242,11 @@ export class Engine {
     const imports = {};
     for (const item of items) {
       this.catalog.set(item.name, { ...item, tab: tabId });
-      if (!item.fn) continue; // documentation only (built into math.js)
+      if (!item.fn) {
+        // Documentation only (built into math.js). A flag still locks it when typed.
+        if (item.flag) this.guarded.set(item.name, { tab: tabId, flag: item.flag });
+        continue;
+      }
       const policy = this.core.policy;
       const flag = item.flag || null;
       let fn = item.fn;
@@ -191,7 +284,20 @@ export class Engine {
 
   /** Parse calculator text into a math.js node (throws CalcError with a friendly message). */
   parse(text) {
-    try { return this.math.parse(preprocess(text)); } catch (e) { throw new CalcError(friendly(e)); }
+    let node;
+    try { node = this.math.parse(preprocess(text)); } catch (e) { throw new CalcError(friendly(e)); }
+    const { OperatorNode } = this.math;
+    return node.transform((n) => (n.type === "OperatorNode" && OP_ROUTES[n.fn] ? new OperatorNode(n.op, OP_ROUTES[n.fn], n.args, n.implicit) : n));
+  }
+
+  /** Refuse built-in functions (such as inv or det) that the test-mode policy locks. */
+  checkGuards(node) {
+    if (!this.guarded.size) return;
+    node.traverse((n) => {
+      if (n.type !== "FunctionNode") return;
+      const g = this.guarded.get(n.fn?.name ?? n.name);
+      if (g && !this.core.policy.allows(g.tab, g.flag)) throw new CalcError(`${n.fn?.name ?? n.name} is turned off for this test`);
+    });
   }
 
   /** Evaluate a string and return the raw value. */
@@ -202,6 +308,7 @@ export class Engine {
 
   evalNode(node, locals) {
     try {
+      this.checkGuards(node);
       const scope = locals ? new LocalScope(this.scope, locals instanceof Map ? locals : new Map(Object.entries(locals))) : this.scope;
       if (node.type === "FunctionAssignmentNode") {
         const fn = node.compile().evaluate(new LocalScope(this.scope, new Map()));
@@ -245,7 +352,7 @@ export class Engine {
     node.traverse((n, path, parent) => {
       if (n.type !== "SymbolNode") return;
       if (parent && parent.type === "FunctionNode" && path === "fn") return;
-      if (exclude.includes(n.name)) return;
+      if (exclude.includes(n.name) || MATRIX_SYMBOL.test(n.name)) return;
       if (this.math[n.name] !== undefined || this.overrides[n.name]) return;
       if (n.name in this.core.state.vars || this.core.lists.has(n.name) || this.userFns.has(n.name) || n.name === "Ans") return;
       names.add(n.name);
@@ -263,13 +370,18 @@ export class Engine {
     let force = null;
     const fm = input.match(/\s*▸\s*(Frac|Dec)\s*$/i);
     if (fm) { force = fm[1].toLowerCase(); input = input.slice(0, fm.index).trim(); }
-    let target = null;
-    const sm = input.match(/^(.*?)\s*(?:→|->)\s*([A-Za-z][A-Za-z0-9_]*)\s*$/s);
+    let target = null, matTarget = null;
+    const mt = input.match(/^(.*?)\s*(?:→|->)\s*\[\s*([A-J])\s*\]\s*$/s);
+    if (mt) { input = mt[1].trim(); matTarget = mt[2]; }
+    const sm = matTarget ? null : input.match(/^(.*?)\s*(?:→|->)\s*([A-Za-z][A-Za-z0-9_]*)\s*$/s);
     if (sm) { input = sm[1].trim(); target = sm[2]; }
     if (!input) input = "Ans";
     const node = this.parse(input);
     const value = this.evalNode(node);
     if (target) this.store(target, value);
+    if (matTarget) {
+      try { this.core.matrices.set(matTarget, value); } catch (e) { throw new CalcError(e.message); }
+    }
     if (typeof value === "number" || Array.isArray(value) || (value && typeof value === "object" && "re" in value)) {
       this.core.state.ans = value;
     }
@@ -284,9 +396,11 @@ export class Engine {
       else if (mixed && mixed.includes(" ")) output += `  =  ${mixed}`;
     }
     if (target) output = `${output}  →  ${target}`;
+    if (matTarget) output = `${output}  →  [${matTarget}]`;
     let html;
     try { html = toHtml(node); } catch { html = null; }
     const entry = { input: text.trim(), html, output, time: Date.now() };
+    if (is2D(value)) entry.outHtml = matrixHtml(value, settings) + (target || matTarget ? `<span class="mat-store"> → ${target || `[${matTarget}]`}</span>` : "");
     this.core.history.add(entry);
     return { ...entry, value };
   }

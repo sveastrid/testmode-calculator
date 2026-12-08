@@ -59,6 +59,47 @@ class Lists {
   }
 }
 
+const MATRIX_NAMES = "ABCDEFGHIJ".split("");
+const MAX_MATRIX = 10;
+
+/** Named matrices [A]–[J], kept apart from the scalar variables A–Z. Same shape as Lists. */
+class Matrices {
+  constructor(core) { this.core = core; }
+  get data() { return this.core.state.matrices; }
+  names() { return MATRIX_NAMES.slice(); }
+  isName(name) { return MATRIX_NAMES.includes(name); }
+  has(name) { return Array.isArray(this.data[name]) && this.data[name].length > 0; }
+  /** Size as [rows, cols], or null when empty. */
+  dims(name) { return this.has(name) ? [this.data[name].length, this.data[name][0].length] : null; }
+  get(name) {
+    if (!this.isName(name)) throw new Error(`Matrices are named [A] to [J]`);
+    if (!this.has(name)) throw new Error(`[${name}] is empty. Enter it on the Matrices page first.`);
+    return this.data[name].map((r) => r.slice());
+  }
+  set(name, M) {
+    if (!this.isName(name)) throw new Error(`Matrices are named [A] to [J]`);
+    if (!Array.isArray(M) || !M.length) throw new Error("Only a matrix can be stored in [" + name + "], such as [[1, 2], [3, 4]]");
+    if (!Array.isArray(M[0])) M = [M]; // a list becomes a one-row matrix, like a TI-84
+    const cols = M[0].length;
+    if (!cols || M.some((r) => !Array.isArray(r) || r.length !== cols)) throw new Error("Every row of a matrix needs the same number of entries");
+    if (M.length > MAX_MATRIX || cols > MAX_MATRIX) throw new Error(`Matrices can be at most ${MAX_MATRIX}×${MAX_MATRIX}`);
+    const out = M.map((r) => r.map((x) => {
+      if (typeof x !== "number" || !Number.isFinite(x)) throw new Error("Matrix entries must be real numbers");
+      return x;
+    }));
+    this.data[name] = out;
+    this.core.emit("matrices", name);
+  }
+  remove(name) { delete this.data[name]; this.core.emit("matrices", name); }
+  copy(from, to) { this.set(to, this.get(from)); }
+  rename(from, to) {
+    if (from === to) return;
+    if (this.has(to)) throw new Error(`[${to}] is not empty. Clear it first.`);
+    this.set(to, this.get(from));
+    this.remove(from);
+  }
+}
+
 class History {
   constructor(core) { this.core = core; }
   get items() { return this.core.state.history; }
@@ -139,6 +180,7 @@ export function createCore() {
     history: saved?.history || [],
     ans: saved?.ans ?? 0,
     graph: saved?.graph || GraphService.defaultScene(),
+    matrices: saved?.matrices || {},
     tabs: saved?.tabs || {},
     seed: saved?.seed ?? null,
   };
@@ -146,6 +188,7 @@ export function createCore() {
 
   core.policy = new Policy(core);
   core.lists = new Lists(core);
+  core.matrices = new Matrices(core);
   core.history = new History(core);
   core.graph = new GraphService(core);
   core.random = new Random(core.state.seed ?? Date.now());
@@ -154,4 +197,4 @@ export function createCore() {
   return core;
 }
 
-export { COLORS, STANDARD_LISTS };
+export { COLORS, STANDARD_LISTS, MATRIX_NAMES, MAX_MATRIX };

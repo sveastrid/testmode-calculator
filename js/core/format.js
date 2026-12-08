@@ -88,3 +88,11 @@ export function formatValue(v, settings = {}, mathjs = null) {
   if (mathjs) return mathjs.format(v, { precision: 10 });
   return String(v);
 }
+
+/** A matrix as a bracketed grid (HTML string). Entries follow the number settings. */
+export function matrixHtml(M, settings = {}, { pivots = null } = {}) {
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  // pivots[i] = column of the pivot in row i (highlighted).
+  const rows = M.map((r, i) => "<tr>" + r.map((x, j) => `<td${pivots && pivots[i] === j ? ' class="pivot"' : ""}>${esc(formatValue(x, settings))}</td>`).join("") + "</tr>").join("");
+  return `<span class="mat" role="img" aria-label="${M.length} by ${M[0].length} matrix"><table>${rows}</table></span>`;
+}

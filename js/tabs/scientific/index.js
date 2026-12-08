@@ -60,12 +60,14 @@ const MORE = [
   ["Angles", [["→rad", "toRad("], ["→deg", "toDeg("]]],
   ["Counting", [["n!", "!"], ["nPr", "nPr("], ["nCr", "nCr("]]],
   ["Fractions", [["a/b", "/"], ["mixed", " ", "type 2 1/3 for 2⅓"], ["▸Frac", "▸Frac"], ["▸Dec", "▸Dec"]]],
+  ["Matrices", [["[A]", "[A]"], ["[B]", "[B]"], ["[C]", "[C]"], ["[D]", "[D]"], ["[E]", "[E]"], ["Aᵀ", "ᵀ", "transpose"], ["A⁻¹", "⁻¹", "inverse"], ["det", "det("], ["rref", "rref("], ["→[A]", "→[A]", "store in [A]"]]],
   ["Compare", [["<", "<"], [">", ">"], ["≤", "≤"], ["≥", "≥"], ["=", "=="], ["≠", "≠"]]],
 ];
 
 export default {
   id: "scientific",
   label: "Scientific",
+  shortLabel: "Sci",   // shown on narrow phones so all four tabs fit
   icon: "∑",
   functions,
   testModeFlags: ["storeVariables", "userFunctions"],
@@ -108,7 +110,8 @@ export default {
         historyEl.append(h("div", { class: "hist-item" },
           h("button", { class: "hist-in", title: "Use this expression", onclick: () => insert(it.input, true) },
             it.html ? h("span", { class: "pretty", html: it.html }) : it.input),
-          h("button", { class: `hist-out ${it.error ? "err" : ""}`, title: "Use this answer", onclick: () => !it.error && insert(it.output.split("  →")[0].split("  =")[0].replace(/−/g, "-").replace(/ᴇ/g, "ᴇ")) }, it.output)));
+          h("button", { class: `hist-out ${it.error ? "err" : ""}`, title: "Use this answer", onclick: () => !it.error && insert(it.output.split("  →")[0].split("  =")[0].replace(/−/g, "-").replace(/ᴇ/g, "ᴇ")) },
+            it.outHtml ? h("span", { class: "mat-scroll", html: it.outHtml }) : it.output)));
       });
       historyEl.scrollTop = historyEl.scrollHeight;
     };
