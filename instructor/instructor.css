@@ -1,0 +1,88 @@
+/* Instructor page. Builds on ../css/app.css (colors, buttons, panels). */
+:root { --on: #16a34a; --on-bg: #e8f7ee; --away: #dc2626; --away-bg: #fdecec; --lost: #ca8a04; --lost-bg: #fdf6dd; --gone: #6b7280; --gone-bg: #f0f1f4; }
+:root[data-theme="dark"] { --on: #4ade80; --on-bg: #12291c; --away: #f87171; --away-bg: #3a1717; --lost: #facc15; --lost-bg: #352c0d; --gone: #9aa5b5; --gone-bg: #1f2835; }
+
+body.instructor #app { height: auto; min-height: 100dvh; }
+body.instructor { overscroll-behavior: auto; }
+.ins-spacer { flex: 1; }
+.ins-user { display: flex; align-items: center; gap: .6rem; font-size: .9rem; }
+.ins-email { opacity: .9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
+.ins-signout { background: transparent; color: #fff; border-color: rgba(255,255,255,.5); }
+@media (max-width: 560px) { body.instructor .brand { display: block; } .ins-email { display: none; } }
+
+.ins-signin { display: grid; place-items: center; padding: 3rem 1rem; }
+.ins-card { max-width: 30rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.5rem 1.75rem; box-shadow: var(--shadow); }
+.ins-card h1 { margin-top: 0; }
+.btn.big { padding: .75rem 1.25rem; font-size: 1.05rem; }
+
+.ins-body { display: grid; grid-template-columns: 15rem 1fr; flex: 1; }
+@media (max-width: 760px) { .ins-body { grid-template-columns: 1fr; } }
+.ins-side { border-right: 1px solid var(--border); padding: 1rem; background: var(--surface); }
+@media (max-width: 760px) { .ins-side { border-right: 0; border-bottom: 1px solid var(--border); } }
+.ins-side h2 { font-size: 1rem; margin: 0 0 .6rem; }
+.ins-classes { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .25rem; }
+.ins-class-btn {
+  width: 100%; display: flex; justify-content: space-between; gap: .5rem; align-items: center; text-align: left;
+  border: 1px solid transparent; background: transparent; border-radius: 8px; padding: .5rem .6rem;
+}
+.ins-class-btn:hover { background: var(--surface-2); }
+.ins-class-btn.active { background: var(--accent-soft); border-color: var(--accent-2); font-weight: 600; }
+.ins-class-btn code { font-size: .8rem; color: var(--muted); letter-spacing: .05em; }
+.ins-new { display: grid; gap: .4rem; }
+.ins-new input { padding: .5rem .6rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+
+.ins-main { padding: 1rem 1.25rem 3rem; min-width: 0; }
+.ins-class-head { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: space-between; align-items: flex-start; }
+.ins-title h1 { margin: 0 0 .35rem; font-size: 1.5rem; }
+.ins-code-row { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.ins-code {
+  font: 700 1.6rem ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .18em; padding: .15rem .6rem;
+  border: 2px dashed var(--accent-2); border-radius: 8px; background: var(--surface); color: var(--accent);
+}
+.ins-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.btn.on { background: var(--accent-soft); border-color: var(--accent-2); }
+.ins-empty { max-width: 36rem; }
+
+.ins-summary { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1.1rem 0 .8rem; }
+.ins-count { padding: .25rem .7rem; border-radius: 999px; border: 1px solid; font-size: .9rem; }
+.ins-count.on { color: var(--on); background: var(--on-bg); }
+.ins-count.away { color: var(--away); background: var(--away-bg); }
+.ins-count.lost { color: var(--lost); background: var(--lost-bg); }
+.ins-count.gone { color: var(--gone); background: var(--gone-bg); }
+.ins-sort { margin-left: auto; display: flex; align-items: center; gap: .25rem; }
+
+.ins-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .6rem; }
+.ins-tile {
+  display: flex; flex-direction: column; align-items: flex-start; gap: .2rem; text-align: left; min-height: 6.5rem;
+  border: 2px solid; border-left-width: 8px; border-radius: var(--radius); padding: .6rem .75rem; background: var(--surface);
+}
+.ins-tile.on { border-color: var(--on); background: var(--on-bg); }
+.ins-tile.away { border-color: var(--away); background: var(--away-bg); }
+.ins-tile.lost { border-color: var(--lost); background: var(--lost-bg); }
+.ins-tile.gone { border-color: var(--gone); background: var(--gone-bg); opacity: .75; }
+.ins-name { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.ins-status { font-weight: 600; }
+.ins-tile.on .ins-status { color: var(--on); }
+.ins-tile.away .ins-status { color: var(--away); }
+.ins-tile.lost .ins-status { color: var(--lost); }
+.ins-line { color: var(--muted); }
+.ins-badges { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: auto; padding-top: .2rem; }
+.ins-badge { font-size: .72rem; padding: .05rem .45rem; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.ins-badge.warn { background: var(--warn-bg); color: var(--text); border: 1px solid var(--warn-border); }
+.ins-tile.flash { animation: ins-flash 1s ease-in-out; }
+@keyframes ins-flash { 50% { box-shadow: 0 0 0 6px var(--away); } }
+@media (prefers-reduced-motion: reduce) { .ins-tile.flash { animation: none; } }
+
+.ins-events { list-style: none; padding: 0; margin: .5rem 0 1rem; display: grid; gap: .3rem; }
+.ins-events li { padding: .3rem .5rem; border-left: 4px solid var(--border); background: var(--surface-2); border-radius: 4px; font-size: .9rem; }
+.ins-events li.bad { border-left-color: var(--away); }
+.ins-events li.good { border-left-color: var(--on); }
+.ins-events time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.ins-feature { padding-left: 1.4rem; }
+
+.ins-overlay {
+  position: fixed; inset: 0; z-index: 100; background: var(--surface); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; text-align: center; padding: 2rem; cursor: pointer; font-size: 1.6rem;
+}
+.ins-big-code { font: 800 clamp(4rem, 16vw, 12rem) ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--accent); }
+.ins-big-link { font-size: clamp(1rem, 2.6vw, 1.8rem); color: var(--muted); overflow-wrap: anywhere; }

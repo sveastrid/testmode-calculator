@@ -5,6 +5,7 @@ import { h, clear, panel, toast } from "./ui/dom.js";
 import { QUARTILE_METHODS } from "./math/describe.js";
 import { clearState } from "./core/storage.js";
 import { startMonitor } from "./core/monitor.js";
+import { createClassroom } from "./firebase/student.js";
 
 const core = createCore();
 core.tabs = tabs;
@@ -74,6 +75,7 @@ const header = h("header", { class: "topbar" },
   h("div", { class: "brand" }, "Calculator"),
   tabBar,
   h("div", { class: "top-actions" },
+    (core.classroom = createClassroom(core)).button,
     h("button", { class: "icon-btn", title: "History", "aria-label": "History", onclick: () => historyPanel.open() }, "⏱"),
     h("button", { class: "icon-btn", title: "Help and functions", "aria-label": "Help", onclick: () => helpPanel.open() }, "?"),
     h("button", { class: "icon-btn", title: "Settings", "aria-label": "Settings", onclick: () => settingsPanel.open() }, "⚙")));
@@ -157,5 +159,5 @@ show((location.hash || "").slice(1) || tabs[0].id);
 applyPolicy();
 window.addEventListener("hashchange", () => { const id = location.hash.slice(1); if (id && id !== current && buttons[id]) show(id); });
 
-// 6. Presence monitor for the future instructor dashboard (sends nothing yet).
-core.monitor = startMonitor(core);
+// 6. Presence monitor: reports to the instructor's page once the student joins a class.
+core.monitor = startMonitor(core, core.classroom.reporter);

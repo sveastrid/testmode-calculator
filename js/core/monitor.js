@@ -1,12 +1,11 @@
-// Page-presence monitor: the hook for the future instructor dashboard.
+// Page-presence monitor for the instructor page.
 //
-// It already listens for the browser events from the architecture plan
-// (visibilitychange, blur/focus, fullscreenchange, pagehide) and keeps a
-// small local log, but it does NOT send anything anywhere yet.
+// It listens for the browser events from the architecture plan
+// (visibilitychange, blur/focus, fullscreenchange, pagehide), keeps a small
+// local log and hands every event to a reporter. The Firebase reporter in
+// js/firebase/student.js sends them only after the student joins a class.
 //
-// To connect Firebase later, implement a reporter with the same shape as
-// `nullReporter` (send(event) and heartbeat()) and pass it to startMonitor().
-// Nothing else in the app needs to change.
+// A reporter has the same shape as `nullReporter`: send(event) and heartbeat().
 
 export const nullReporter = {
   name: "none",

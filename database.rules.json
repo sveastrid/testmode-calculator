@@ -1,0 +1,66 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "classes": {
+      ".indexOn": ["owner"],
+      ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && query.orderByChild === 'owner' && query.equalTo === auth.uid",
+      "$code": {
+        ".read": "auth != null && data.child('owner').val() === auth.uid",
+        ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && (data.exists() ? data.child('owner').val() === auth.uid : newData.child('owner').val() === auth.uid)",
+        ".validate": "$code.matches(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/) && newData.hasChildren(['owner', 'name', 'createdAt'])",
+        "owner": { ".validate": "newData.val() === auth.uid" },
+        "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 60" },
+        "createdAt": { ".validate": "newData.isNumber()" },
+        "policy": {
+          ".read": "auth != null",
+          "tabs": { "$tab": { ".validate": "newData.isBoolean()" } },
+          "features": { "$feature": { ".validate": "newData.isBoolean()" } },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    "students": {
+      "$code": {
+        ".read": "auth != null && root.child('classes').child($code).child('owner').val() === auth.uid",
+        ".write": "auth != null && root.child('classes').child($code).child('owner').val() === auth.uid",
+        "$uid": {
+          ".write": "auth != null && auth.uid === $uid && root.child('classes').child($code).exists()",
+          ".validate": "newData.hasChildren(['name', 'state', 'lastSeen'])",
+          "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+          "state": { ".validate": "newData.isString() && newData.val().matches(/^(on|away|closed)$/)" },
+          "reason": { ".validate": "newData.isString() && newData.val().length <= 30" },
+          "device": { ".validate": "newData.isString() && newData.val().length <= 20" },
+          "since": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "lastSeen": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "joinedAt": { ".validate": "newData.isNumber() && newData.val() <= now" },
+          "leftCount": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "awayMs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+          "fullscreen": { ".validate": "newData.isBoolean()" },
+          "connected": { ".validate": "newData.isBoolean()" },
+          "$other": { ".validate": false }
+        }
+      }
+    },
+
+    "events": {
+      "$code": {
+        ".read": "auth != null && root.child('classes').child($code).child('owner').val() === auth.uid",
+        ".write": "auth != null && root.child('classes').child($code).child('owner').val() === auth.uid",
+        "$uid": {
+          "$event": {
+            ".write": "auth != null && auth.uid === $uid && !data.exists() && root.child('classes').child($code).exists()",
+            ".validate": "newData.hasChildren(['type', 'time'])",
+            "type": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "reason": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "time": { ".validate": "newData.isNumber() && newData.val() <= now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

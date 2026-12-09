@@ -2,7 +2,7 @@
 
 A student calculator for classroom tests, with **Scientific**, **Statistics**, **Graph** and **Matrices** tabs. It is a plain static web page, so it can be hosted for free on GitHub Pages and works on phones and laptops. Nothing needs to be installed or built.
 
-The instructor dashboard and the "student left the page" alerts (Firebase) are **not** part of this version, but the app is ready for them (see *Adding Firebase later*).
+An **instructor page** (at `/instructor/`) shows live whether each student is still on the calculator during a test, and lets the instructor turn off tabs or features for a class. It uses Firebase (see *Classroom monitoring*).
 
 ## Using it
 
@@ -32,7 +32,7 @@ js/core/                shared core used by every tab
   format.js, pretty.js  number formatting and textbook-style display
   storage.js            saves to localStorage
   testmode.js           test-mode policy (which tabs/features are allowed)
-  monitor.js            page-presence events, ready for the dashboard
+  monitor.js            page-presence events, sent to the instructor page once a student joins a class
 js/math/                pure math, no screen code (tested); linalg.js is the matrix math
 js/graph/view.js        canvas graph engine (used by Graph and Statistics)
 js/tabs/registry.js     the list of tabs
@@ -64,7 +64,33 @@ export default {
 
 Tabs never reach into each other. They talk through `core`. For example, Regression calls `core.graph.addFunction(...)` to put ŷ on the Graph tab.
 
-### Adding Firebase later
+## Classroom monitoring (instructor page)
 
-- **Test-mode policy:** when the dashboard sends an exam policy, call `core.policy.apply({ tabs: { graph: false }, features: { csvImport: false } })`. The Matrices tab (id `linear-algebra`) adds the features `rref`, `solve`, `inverse`, `det` and `eigen`; single row operations stay on when `rref` is locked. Hidden tabs and locked features update immediately. Typed functions from a locked tab or feature refuse to run.
-- **Presence alerts:** `js/core/monitor.js` already listens for `visibilitychange`, `blur`/`focus`, `fullscreenchange` and `pagehide`, and runs a 5-second heartbeat. Write a reporter object with `send(event)` and `heartbeat()` that writes to the Realtime Database, then pass it to `startMonitor(core, reporter)` in `js/main.js`.
+- **Instructor page:** `https://<your-user-name>.github.io/testmode-calculator/instructor/`. Any teacher signs in with their own Google account, makes a class code (one per class or per test), and sees a tile for each student: **green** = on the calculator, **red** = left it (switched apps or tabs, clicked outside the window, or closed it), **yellow** = lost contact (Wi-Fi or the device went to sleep), **gray** = left the class. Tap a tile for that student's timeline. **Calculator settings** turns tabs and features off for everyone in the class. **Show code on screen** shows the code large for a projector.
+- **Students:** tap **Join class** at the top of the calculator and type the code and their name, or open the student link (`…/testmode-calculator/?class=CODE`). A reload keeps them in the class. On a laptop the page asks for full screen when they join, and the instructor sees "not full screen" on the tile if they leave it.
+- **Who sees what:** there is no list of allowed teachers. Each teacher sees only the classes they made. Students can only write their own status and read their class's calculator settings; they cannot see the class, its name or other students, even if they open the instructor page. Calculations are never sent.
+
+### Firebase setup (once)
+
+The page uses the Firebase project in `js/firebase/config.js` (those values are public by design; the security rules protect the data).
+
+1. In the [Firebase console](https://console.firebase.google.com/), open the project, then **Build → Authentication → Sign-in method**. Make sure **Google** is enabled, then click **Add new provider → Anonymous → Enable → Save** (students sign in anonymously, behind the scenes).
+2. Still in Authentication, open **Settings → Authorized domains** and check that `<your-user-name>.github.io` is listed.
+3. Open **Build → Realtime Database → Rules**, replace everything in the editor with the contents of [`database.rules.json`](database.rules.json), and click **Publish**.
+
+### For developers: how monitoring works
+
+```
+js/firebase/config.js     Firebase settings, join-code format, timings
+js/firebase/student.js    Join class button and panel, the reporter for js/core/monitor.js, class policy
+instructor/               the instructor page (index.html, instructor.js, instructor.css)
+vendor/firebase.js        Firebase JS SDK (app, auth, database) bundled from tools/firebase-entry.js
+database.rules.json       Realtime Database security rules
+tools/rules.test.mjs      checks the rules against the Firebase emulator
+```
+
+Database layout: `classes/{code}` = `{ owner, name, createdAt, policy: { tabs, features } }`; `students/{code}/{uid}` = one student's current status (state `on`/`away`/`closed`, `lastSeen` heartbeat every 5 s, `leftCount`, `awayMs`, `fullscreen`, `connected`); `events/{code}/{uid}/{id}` = that student's timeline. Firebase is only loaded when a student joins a class, so the calculator still starts offline.
+
+The policy a teacher sets is applied with `core.policy.apply(...)`. Locking a tab hides it; the Matrices tab (id `linear-algebra`) adds the features `rref`, `solve`, `inverse`, `det` and `eigen` (single row operations stay on when `rref` is locked). Typed functions from a locked tab or feature refuse to run.
+
+To try everything locally with the Firebase emulators (needs Java): run `npx firebase emulators:start --only auth,database`, serve the folder, and open `http://localhost:8000/?emulator` and `http://localhost:8000/instructor/?emulator`. Rules checks: see the comment at the top of `tools/rules.test.mjs`.
