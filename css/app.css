@@ -407,3 +407,29 @@ details.work summary { cursor: pointer; font-weight: 600; color: var(--accent); 
 }
 .mat td { border: 0 !important; background: none; }
 .mat td.pivot { background: var(--accent-soft) !important; }
+
+/* ---------- Class (join an instructor's class) ---------- */
+.class-chip {
+  border: 1px solid rgba(255,255,255,.45); background: transparent; color: #fff; border-radius: 999px;
+  padding: .2rem .65rem; font-size: .85rem; font-weight: 600; display: inline-flex; align-items: center; gap: .35rem;
+  white-space: nowrap; margin-right: .25rem; align-self: center;
+}
+.class-chip:hover { background: rgba(255,255,255,.12); }
+.class-dot { display: none; width: .55rem; height: .55rem; border-radius: 50%; background: #4ade80; }
+.class-chip.joined { border-color: transparent; background: rgba(255,255,255,.18); letter-spacing: .06em; }
+.class-chip.joined .class-dot { display: inline-block; }
+.join-form { display: grid; gap: .8rem; margin: 1rem 0; }
+.join-form label { display: grid; gap: .3rem; font-weight: 600; }
+.join-form input {
+  padding: .6rem .7rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-weight: 400;
+}
+.join-form .join-code { font-size: 1.4rem; letter-spacing: .25em; text-transform: uppercase; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.join-msg { color: var(--danger); margin: 0; min-height: 1.2em; }
+.class-chip-short { display: none; }
+@media (max-width: 560px) { .class-chip { padding: .2rem .5rem; font-size: .8rem; } }
+@media (max-width: 440px) {
+  .class-chip-label { display: none; }
+  .class-chip-short { display: inline; }
+  .class-chip.joined .class-chip-short { display: none; } /* joined: just the green dot */
+  .class-chip.joined { padding: .45rem; }
+}
