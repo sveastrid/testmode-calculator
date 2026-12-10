@@ -48,20 +48,27 @@ export default {
         h("tbody", {}, Array.from({ length: rows }, (_, r) => h("tr", {},
           h("td", { class: "idx" }, String(r + 1)),
           names.map((n, c) => h("td", {}, h("input", {
-            type: "text", inputmode: "decimal", value: cols[c][r] ?? "", "data-row": r, "data-col": c, "aria-label": `${n} row ${r + 1}`,
+            type: "text", inputmode: "decimal", enterkeyhint: "next", value: cols[c][r] ?? "", "data-row": r, "data-col": c, "aria-label": `${n} row ${r + 1}`,
             onfocus: () => { if (state.selected !== n) { state.selected = n; drawToolbar(); markSel(); } },
-            onchange: (e) => setCell(n, r, e.target.value),
+            onchange: (e) => { if (!e.target.dataset.committed) setCell(n, r, e.target.value); },
             onkeydown: (e) => {
-              if (e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const next = table.querySelector(`input[data-row="${r + (e.key === "ArrowUp" ? -1 : 1)}"][data-col="${c}"]`);
-                e.target.dispatchEvent(new Event("change"));
-                setTimeout(() => (next || table.querySelector(`input[data-row="${r + 1}"][data-col="${c}"]`))?.focus(), 0);
-              }
+              if (e.isComposing) return;
+              const enter = e.key === "Enter" || e.keyCode === 13;
+              if (!enter && e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+              e.preventDefault();
+              const step = e.key === "ArrowUp" || (enter && e.shiftKey) ? -1 : 1;
+              // Save the value now. Mark the box as saved so the browser's own "change"
+              // (fired when the old box is replaced) doesn't save it a second time.
+              e.target.dataset.committed = "1";
+              const ok = setCell(n, r, e.target.value);
+              // The table was redrawn, so look the next box up in the new table.
+              // Focusing right away (not later) keeps phone keyboards open.
+              focusCell(ok ? Math.max(0, r + step) : r, c);
             },
           })))))));
       clear(sheetWrap).append(table);
     };
+    const focusCell = (row, col) => sheetWrap.querySelector(`input[data-row="${row}"][data-col="${col}"]`)?.focus();
     const markSel = () => sheetWrap.querySelectorAll("th").forEach((th) => th.classList.toggle("sel", th.textContent === sel()));
     const drawAll = () => { drawToolbar(); drawSheet(); };
 
@@ -72,13 +79,14 @@ export default {
         if (row < list.length) { list.splice(row, 1); }
       } else {
         let v;
-        try { v = core.engine.evaluate(t); } catch (e) { toast(e.message, "warn"); drawSheet(); return; }
-        if (typeof v !== "number") { toast("Each cell must be a number", "warn"); drawSheet(); return; }
+        try { v = core.engine.evaluate(t); } catch (e) { toast(e.message, "warn"); drawSheet(); return false; }
+        if (typeof v !== "number") { toast("Each cell must be a number", "warn"); drawSheet(); return false; }
         while (list.length < row) list.push(0);
         list[row] = v;
       }
       core.lists.set(name, list);
       drawSheet();
+      return true;
     };
 
     const newList = () => {
@@ -155,7 +163,7 @@ export default {
 
     const quick = (label, text) => h("button", { class: "btn small", type: "button", onclick: () => { formula.value = text; formula.focus(); } }, label);
     box.append(
-      h("p", { class: "muted small" }, "Type numbers into the columns (Enter moves down). Tap a list name to select it. Lists are shared with every tab, so mean(L1) works on the Scientific tab too."),
+      h("p", { class: "muted small" }, "Type numbers into the columns (Enter moves down, Shift+Enter moves up). Tap a list name to select it. Lists are shared with every tab, so mean(L1) works on the Scientific tab too."),
       toolbar, pasteBox, sheetWrap,
       h("div", { class: "stat-form" },
         h("h3", {}, "Column formula"),
