@@ -1,6 +1,6 @@
 /* Instructor page. Builds on ../css/app.css (colors, buttons, panels). */
-:root { --on: #16a34a; --on-bg: #e8f7ee; --away: #dc2626; --away-bg: #fdecec; --lost: #ca8a04; --lost-bg: #fdf6dd; --gone: #6b7280; --gone-bg: #f0f1f4; }
-:root[data-theme="dark"] { --on: #4ade80; --on-bg: #12291c; --away: #f87171; --away-bg: #3a1717; --lost: #facc15; --lost-bg: #352c0d; --gone: #9aa5b5; --gone-bg: #1f2835; }
+:root { --on: #16a34a; --on-bg: #e8f7ee; --away: #dc2626; --away-bg: #fdecec; --lost: #ca8a04; --lost-bg: #fdf6dd; --gone: #6b7280; --gone-bg: #f0f1f4; --asleep: #4f46e5; --asleep-bg: #eef0fd; }
+:root[data-theme="dark"] { --on: #4ade80; --on-bg: #12291c; --away: #f87171; --away-bg: #3a1717; --lost: #facc15; --lost-bg: #352c0d; --gone: #9aa5b5; --gone-bg: #1f2835; --asleep: #a5b4fc; --asleep-bg: #1e2142; }
 
 body.instructor #app { height: auto; min-height: 100dvh; }
 body.instructor { overscroll-behavior: auto; }
@@ -48,6 +48,7 @@ body.instructor { overscroll-behavior: auto; }
 .ins-count.on { color: var(--on); background: var(--on-bg); }
 .ins-count.away { color: var(--away); background: var(--away-bg); }
 .ins-count.lost { color: var(--lost); background: var(--lost-bg); }
+.ins-count.asleep { color: var(--asleep); background: var(--asleep-bg); }
 .ins-count.gone { color: var(--gone); background: var(--gone-bg); }
 .ins-sort { margin-left: auto; display: flex; align-items: center; gap: .25rem; }
 
@@ -59,11 +60,13 @@ body.instructor { overscroll-behavior: auto; }
 .ins-tile.on { border-color: var(--on); background: var(--on-bg); }
 .ins-tile.away { border-color: var(--away); background: var(--away-bg); }
 .ins-tile.lost { border-color: var(--lost); background: var(--lost-bg); }
+.ins-tile.asleep { border-color: var(--asleep); background: var(--asleep-bg); }
 .ins-tile.gone { border-color: var(--gone); background: var(--gone-bg); opacity: .75; }
 .ins-name { font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
 .ins-status { font-weight: 600; }
 .ins-tile.on .ins-status { color: var(--on); }
 .ins-tile.away .ins-status { color: var(--away); }
+.ins-tile.asleep .ins-status { color: var(--asleep); }
 .ins-tile.lost .ins-status { color: var(--lost); }
 .ins-line { color: var(--muted); }
 .ins-badges { display: flex; flex-wrap: wrap; gap: .25rem; margin-top: auto; padding-top: .2rem; }
