@@ -23,7 +23,13 @@ export function startMonitor(core, reporter = nullReporter, { heartbeatMs = 5000
     reporter.send(event);
   };
 
-  document.addEventListener("visibilitychange", () => record(document.hidden ? "left-page" : "returned", { reason: "visibility" }));
+  // When the student last touched or typed. A page that goes hidden after a
+  // long quiet spell may just be the screen timing out (see student.js).
+  let lastInput = Date.now();
+  const touched = () => { lastInput = Date.now(); };
+  for (const type of ["pointerdown", "keydown", "touchstart", "wheel"]) window.addEventListener(type, touched, { capture: true, passive: true });
+
+  document.addEventListener("visibilitychange", () => record(document.hidden ? "left-page" : "returned", { reason: "visibility", idleMs: Date.now() - lastInput }));
   window.addEventListener("blur", () => record("left-page", { reason: "blur" }));
   window.addEventListener("focus", () => record("returned", { reason: "focus" }));
   document.addEventListener("fullscreenchange", () => record(document.fullscreenElement ? "fullscreen-on" : "fullscreen-off"));

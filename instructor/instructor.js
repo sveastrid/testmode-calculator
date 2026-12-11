@@ -215,6 +215,10 @@ async function deleteClass() {
 function statusOf(s, now) {
   if (s.state === "closed" && s.reason === "left class") return { key: "gone", label: "Left the class" };
   const stale = s.connected === false || now - (s.lastSeen || 0) > STALE_MS;
+  // The calculator stores a screen that turned off as "away" with reason
+  // "screen off" (see js/firebase/student.js); it does not count as leaving.
+  if (s.state === "away" && s.reason === "screen off") return { key: "asleep", label: "Screen off" };
+  if (s.state === "away" && s.reason === "screen off?") return { key: "away", label: "Left, or screen timed out" };
   if (s.state === "away") return { key: "away", label: "Left the calculator" };
   if (s.state === "closed") return { key: "away", label: "Closed the calculator" };
   if (stale) return { key: "lost", label: "Lost contact" };
@@ -227,14 +231,14 @@ function duration(ms) {
   return hrs ? `${hrs}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`;
 }
 
-const ORDER = { away: 0, lost: 1, on: 2, gone: 3 };
+const ORDER = { away: 0, lost: 1, asleep: 2, on: 3, gone: 4 };
 function renderGrid() {
   if (!els.grid) return;
   clear(els.grid); clear(els.summary);
   if (!current) return;
   const now = serverNow();
   const list = Object.entries(students).map(([uid, s]) => ({ uid, s, st: statusOf(s, now) }));
-  const counts = { on: 0, away: 0, lost: 0, gone: 0 };
+  const counts = { on: 0, away: 0, lost: 0, asleep: 0, gone: 0 };
   list.forEach((x) => counts[x.st.key]++);
 
   // New alerts: a student who just went red (not on first load).
@@ -251,7 +255,7 @@ function renderGrid() {
   document.title = problems ? `(${problems}) Instructor · Calculator` : "Instructor · Calculator";
 
   els.summary.append(...(list.length
-    ? [chip("on", counts.on, "on the calculator"), chip("away", counts.away, "left"), chip("lost", counts.lost, "lost contact"), counts.gone ? chip("gone", counts.gone, "left the class") : null,
+    ? [chip("on", counts.on, "on the calculator"), chip("away", counts.away, "left"), chip("lost", counts.lost, "lost contact"), counts.asleep ? chip("asleep", counts.asleep, "screen off") : null, counts.gone ? chip("gone", counts.gone, "left the class") : null,
       h("label", { class: "ins-sort small" }, h("input", { type: "checkbox", checked: !!prefs.problemsFirst, onchange: (e) => { prefs.problemsFirst = e.target.checked; savePrefs(); renderGrid(); } }), " Problems first")].filter(Boolean)
     : [h("p", { class: "muted" }, "No students yet. Students tap “Join class” at the top of the calculator and type the code ", h("b", {}, current), ", or open the student link.")]));
 
@@ -267,6 +271,7 @@ function tile({ uid, s, st, fresh }, now) {
   const lines = [];
   if (st.key === "on") lines.push(s.leftCount ? `Left ${s.leftCount}× · ${duration(awayTotal)} away in all` : "Has not left");
   else if (st.key === "away") lines.push(`Away ${sinceText} · left ${s.leftCount || 1}× in all`);
+  else if (st.key === "asleep") lines.push(`For ${sinceText}`, s.leftCount ? `Left ${s.leftCount}× in all` : "Has not left");
   else if (st.key === "lost") lines.push(`No signal for ${duration(now - (s.lastSeen || now))}`);
   const badges = [];
   if (s.device) badges.push(s.device);
@@ -311,10 +316,16 @@ function openStudent(uid) {
 
 const EVENT_TEXT = {
   joined: "Joined the class", "left-class": "Left the class", returned: "Came back to the calculator",
-  "page-closed": "Closed or reloaded the calculator", "fullscreen-on": "Turned on full screen", "fullscreen-off": "Left full screen",
+  "page-closed": "Closed or reloaded the calculator", "screen-off": "Screen turned off (phone or computer locked)", "fullscreen-on": "Turned on full screen", "fullscreen-off": "Left full screen",
 };
-const REASONS = { visibility: "switched apps or tabs, or the screen turned off", blur: "clicked outside the calculator window" };
+const REASONS = {
+  visibility: "switched apps or tabs, or turned the screen off",
+  blur: "clicked outside the calculator window",
+  "screen off?": "no taps for a while before, so the screen may have timed out",
+  "after unlocking": "unlocked the phone into another app",
+};
 function eventText(e) {
+  if (e.type === "screen-off" && e.reason === "after leaving") return "Screen turned off (after leaving the calculator)";
   if (e.type === "left-page") return `Left the calculator (${REASONS[e.reason] || e.reason || "unknown"})`;
   return EVENT_TEXT[e.type] || e.type;
 }

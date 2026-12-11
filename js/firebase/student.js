@@ -11,9 +11,25 @@
 // starts without a network connection.
 import { h, clear, panel, toast } from "../ui/dom.js";
 import { CODE_PATTERN, HEARTBEAT_MS, normalizeCode, startFirebase } from "./config.js";
+import { createScreenWatch } from "../core/screen.js";
 
 const SAVED = "tmc-class-v1"; // { code, name } so a reload rejoins the same class
 const VENDOR = new URL("../../vendor/firebase.js", import.meta.url).href;
+
+// Screen off. On the database a student whose screen is off has state "away"
+// and reason "screen off" (so the database rules did not need to change), but
+// it does not count as leaving: leftCount and awayMs leave it out.
+const SCREEN_OFF = "screen off";
+// A best guess, used where the browser cannot tell us the screen locked: the
+// page went hidden after this long with no tap, and the "keep the screen on"
+// lock was not working, so the phone's auto-lock may have turned it off. Phones
+// lock after 30 s at the shortest (some Android phones 15 s). It still counts
+// as leaving, because a student could also wait and then switch apps.
+const MAYBE_SCREEN_OFF = "screen off?";
+const QUIET_MS = 15000;
+// The screen-lock signal can arrive a moment after the page goes hidden. A lock
+// later than this means the student left first and the screen locked after.
+const LOCK_WINDOW_MS = 3000;
 
 const isTouch = () => matchMedia("(pointer: coarse)").matches;
 const deviceType = () => (isTouch() ? (Math.min(screen.width, screen.height) >= 600 ? "tablet" : "phone") : "laptop");
@@ -24,10 +40,14 @@ const deviceType = () => (isTouch() ? (Math.min(screen.width, screen.height) >= 
  */
 export function createClassroom(core) {
   let session = null; // { fb, db, auth, code, name, uid, refs } once joined
-  let state = "on";
-  let awayStart = null;
+  let state = "on";        // on | away | asleep | closed (asleep is stored as "away" + SCREEN_OFF)
+  let reason = "joined";
+  let hiddenAt = null;     // when the page last went hidden or lost focus
+  let awayStart = null;    // when the current counted absence began
   let unsubscribePolicy = null;
   let wakeLock = null;
+  let wakeLockWorking = false; // the "keep the screen on" lock was held while the page was showing
+  const screenWatch = createScreenWatch(onScreenChange);
   let unsubscribeConnected = null;
 
   const label = h("span", { class: "class-chip-label" }, "Join class");
@@ -57,6 +77,7 @@ export function createClassroom(core) {
     const me = fb.ref(db, `students/${code}/${uid}`);
     const now = fb.serverTimestamp();
     state = document.hidden ? "away" : "on";
+    reason = state === "away" ? "visibility" : "joined";
     awayStart = state === "away" ? Date.now() : null;
     const record = {
       name, state, reason: state === "away" ? "visibility" : "joined", device: deviceType(),
@@ -88,6 +109,7 @@ export function createClassroom(core) {
     }, () => {});
 
     keepAwake();
+    screenWatch.resume();
     setChip();
     if (!quiet) toast(`Joined class ${code}`);
     return session;
@@ -119,7 +141,7 @@ export function createClassroom(core) {
     const { fb, me, code, name } = session;
     const now = fb.serverTimestamp();
     try {
-      await fb.update(me, { name, state, reason: "rejoined", device: deviceType(), since: now, lastSeen: now, joinedAt: now, connected: true, fullscreen: !!document.fullscreenElement });
+      await fb.update(me, { name, ...stored(state, "rejoined"), device: deviceType(), since: now, lastSeen: now, joinedAt: now, connected: true, fullscreen: !!document.fullscreenElement });
     } catch {
       if (session?.me !== me) return; // another failed write already handled this
       console.warn("Class reporting stopped:", err);
@@ -140,7 +162,56 @@ export function createClassroom(core) {
   }
 
   async function keepAwake() {
-    try { if ("wakeLock" in navigator && !document.hidden) wakeLock = await navigator.wakeLock.request("screen"); } catch { /* not allowed now */ }
+    try {
+      if (!("wakeLock" in navigator) || document.hidden) return;
+      const lock = await navigator.wakeLock.request("screen");
+      wakeLock = lock;
+      wakeLockWorking = true;
+      // The browser lets go of the lock whenever the page is hidden; only a
+      // release while the page is showing means the screen may time out.
+      lock.addEventListener?.("release", () => { if (!document.hidden && wakeLock === lock) wakeLockWorking = false; });
+    } catch { wakeLockWorking = false; /* not allowed now */ }
+  }
+
+  // ---------- state changes ----------
+  const counts = (s) => s === "away" || s === "closed"; // what the instructor sees as "left"
+  const stored = (s, why) => (s === "asleep" ? { state: "away", reason: SCREEN_OFF } : { state: s, reason: why });
+
+  function go(next, why, eventType) {
+    if (!session) return;
+    if (next === state && (next !== "away" || why === reason || why !== MAYBE_SCREEN_OFF)) return; // blur and visibilitychange often fire together
+    const { fb, me } = session;
+    const now = fb.serverTimestamp();
+    const prev = state;
+    const change = { ...stored(next, why), lastSeen: now };
+    if (next !== prev) change.since = now;
+    if (counts(next) && !counts(prev)) { change.leftCount = fb.increment(1); awayStart = Date.now(); }
+    if (!counts(next) && counts(prev) && awayStart) {
+      // The screen locked right after the page went hidden: that was the
+      // screen turning off, not leaving, so take back the leave just counted.
+      if (next === "asleep") change.leftCount = fb.increment(-1);
+      else change.awayMs = fb.increment(Date.now() - awayStart);
+      awayStart = null;
+    }
+    if (next === "on") { hiddenAt = null; keepAwake(); }
+    state = next;
+    reason = why;
+    fb.update(me, change).catch(recover);
+    logEvent(eventType, why);
+  }
+
+  function onScreenChange(screen) {
+    if (!session) return;
+    if (screen === "locked") {
+      const justLeft = hiddenAt && Date.now() - hiddenAt <= LOCK_WINDOW_MS;
+      if (state === "away" && justLeft) go("asleep", SCREEN_OFF, "screen-off");
+      else if (state === "away") logEvent("screen-off", "after leaving"); // left first; still counts
+    } else if (screen === "unlocked" && state === "asleep") {
+      // Unlocking back into the calculator shows the page a moment after the
+      // unlock. If it is still hidden a little later, the student unlocked
+      // straight into another app (from a notification, for example).
+      setTimeout(() => { if (state === "asleep" && document.hidden) go("away", "after unlocking", "left-page"); }, 1500);
+    }
   }
 
   // ---------- the reporter used by js/core/monitor.js ----------
@@ -155,15 +226,14 @@ export function createClassroom(core) {
         logEvent(event.type);
         return;
       }
-      const next = event.type === "returned" ? "on" : event.type === "page-closed" ? "closed" : "away";
-      if (next === state) return; // blur and visibilitychange often fire together
-      const change = { state: next, reason: event.reason || event.type, since: now, lastSeen: now };
-      if (next !== "on" && state === "on") { change.leftCount = fb.increment(1); awayStart = Date.now(); }
-      if (next === "on" && awayStart) { change.awayMs = fb.increment(Date.now() - awayStart); awayStart = null; }
-      if (next === "on") keepAwake();
-      state = next;
-      fb.update(me, change).catch(recover);
-      logEvent(event.type, event.reason);
+      if (event.type === "returned") return go("on", event.reason || "returned", "returned");
+      if (event.type === "page-closed") return go("closed", "page-closed", "page-closed");
+      // event.type === "left-page"
+      if (!hiddenAt || state === "on") hiddenAt = Date.now();
+      if (state === "asleep") return; // the screen is off; a late blur changes nothing
+      if (event.reason === "visibility" && screenWatch.locked) return go("asleep", SCREEN_OFF, "screen-off");
+      if (event.reason === "visibility" && !screenWatch.active && !wakeLockWorking && event.idleMs >= QUIET_MS) return go("away", MAYBE_SCREEN_OFF, "left-page");
+      go("away", event.reason || event.type, "left-page");
     },
     heartbeat() {
       if (!session) return;
@@ -178,7 +248,7 @@ export function createClassroom(core) {
     if (session) {
       body.append(
         h("p", {}, "You are in class ", h("b", {}, session.code), " as ", h("b", {}, session.name), "."),
-        h("p", { class: "small muted" }, "Your instructor can see when you leave this page or switch to another app, and for how long. Your calculations are not sent."),
+        h("p", { class: "small muted" }, "Your instructor can see when you leave this page or switch to another app, and for how long, and when your screen turns off. Your calculations are not sent."),
         document.fullscreenEnabled ? h("button", { class: "btn", onclick: () => { document.documentElement.requestFullscreen?.().catch(() => {}); classPanel.close(); } }, "Go full screen") : null,
         h("p", {}),
         h("button", { class: "btn danger small", onclick: async () => { if (confirm("Leave this class? Your instructor will see that you left.")) { await leave(); renderPanel(body); } } }, "Leave class"));
@@ -195,6 +265,7 @@ export function createClassroom(core) {
       msg.textContent = "";
       go.disabled = true; go.textContent = "Joining…";
       try {
+        screenWatch.ask(); // must start inside the tap, before any await
         await join(code.value, name.value);
         if (!isTouch()) document.documentElement.requestFullscreen?.().catch(() => {});
         classPanel.close();
