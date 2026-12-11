@@ -43,6 +43,8 @@ await no("student writes as someone else", update(ref(S1, "students/ABC234/s2"),
 await ok("student goes away", update(ref(S1, "students/ABC234/s1"), { state: "away", reason: "blur", since: serverTimestamp(), lastSeen: serverTimestamp(), leftCount: increment(1) }));
 await ok("student returns", update(ref(S1, "students/ABC234/s1"), { state: "on", awayMs: increment(1234) }));
 await ok("heartbeat", update(ref(S1, "students/ABC234/s1"), { lastSeen: serverTimestamp() }));
+await ok("student reports screen kept on", update(ref(S1, "students/ABC234/s1"), { awake: false }));
+await no("screen kept on must be true/false", update(ref(S1, "students/ABC234/s1"), { awake: "yes" }));
 await no("bad state", update(ref(S1, "students/ABC234/s1"), { state: "hacked" }));
 await no("future timestamp", update(ref(S1, "students/ABC234/s1"), { lastSeen: Date.now() + 1e9 }));
 await no("extra student field", update(ref(S1, "students/ABC234/s1"), { junk: 1 }));

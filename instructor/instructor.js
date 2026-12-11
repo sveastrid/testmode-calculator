@@ -276,11 +276,14 @@ function tile({ uid, s, st, fresh }, now) {
   const badges = [];
   if (s.device) badges.push(s.device);
   if (s.device === "laptop" && !s.fullscreen && st.key === "on") badges.push("not full screen");
+  // The calculator keeps phone screens on during class. If that did not work
+  // on this phone, its screen can still time out and show up as red.
+  if (s.device !== "laptop" && s.awake === false && st.key === "on") badges.push("screen can sleep");
   return h("button", { class: `ins-tile ${st.key}${fresh ? " flash" : ""}`, "data-uid": uid, onclick: () => openStudent(uid) },
     h("span", { class: "ins-name" }, s.name),
     h("span", { class: "ins-status" }, st.label),
     lines.map((l) => h("span", { class: "ins-line small" }, l)),
-    badges.length ? h("span", { class: "ins-badges" }, badges.map((b) => h("span", { class: `ins-badge${b === "not full screen" ? " warn" : ""}` }, b))) : null);
+    badges.length ? h("span", { class: "ins-badges" }, badges.map((b) => h("span", { class: `ins-badge${b === "not full screen" || b === "screen can sleep" ? " warn" : ""}`, title: b === "screen can sleep" ? "This phone's browser could not keep the screen on, so it may turn off by itself and show as red." : undefined }, b))) : null);
 }
 
 function tick() { if (current && Object.keys(students).length) renderGrid(); }
