@@ -108,7 +108,9 @@ export function createClassroom(core) {
       core.policy.apply({ name: `Class ${code}`, tabs: p.tabs || {}, features: p.features || {} });
     }, () => {});
 
+    awakeSent = null;
     keepAwake();
+    reportAwake();
     screenWatch.resume();
     setChip();
     if (!quiet) toast(`Joined class ${code}`);
@@ -129,8 +131,11 @@ export function createClassroom(core) {
       core.policy.apply({});
     }
     if (forget) localStorage.removeItem(SAVED);
-    wakeLock?.release?.().catch(() => {});
+    if (joining) return setChip(); // switching classes: keep the lock from the Join tap
+    const lock = wakeLock;
     wakeLock = null;
+    wakeLockWorking = false;
+    lock?.release?.().catch(() => {});
     setChip();
   }
 
@@ -142,6 +147,8 @@ export function createClassroom(core) {
     const now = fb.serverTimestamp();
     try {
       await fb.update(me, { name, ...stored(state, "rejoined"), device: deviceType(), since: now, lastSeen: now, joinedAt: now, connected: true, fullscreen: !!document.fullscreenElement });
+      awakeSent = null;
+      reportAwake();
     } catch {
       if (session?.me !== me) return; // another failed write already handled this
       console.warn("Class reporting stopped:", err);
@@ -161,16 +168,49 @@ export function createClassroom(core) {
     fb.push(fb.ref(db, `events/${code}/${uid}`), event).catch(() => {});
   }
 
-  async function keepAwake() {
-    try {
-      if (!("wakeLock" in navigator) || document.hidden) return;
-      const lock = await navigator.wakeLock.request("screen");
+  // ---------- keep the screen on while in a class ----------
+  // The Screen Wake Lock API (Safari on iOS 16.4+, Chrome, Edge, Samsung
+  // Internet, Firefox 126+) stops the phone's auto-lock while the calculator
+  // is showing. Some browsers only allow it right after a tap, so it is asked
+  // for in the Join tap and again on the next tap whenever it is not on. The
+  // browser always lets go of it when the page is hidden, so it is asked for
+  // again when the student comes back. Where it is missing, nothing happens.
+  let asking = null;
+  let joining = false; // the Join tap asked for the lock before the class is joined
+  function keepAwake() {
+    if (!("wakeLock" in navigator) || document.hidden) return Promise.resolve();
+    if (awakeNow() || asking) return asking || Promise.resolve();
+    asking = navigator.wakeLock.request("screen").then((lock) => {
+      asking = null;
+      if (!session && !joining) { lock.release().catch(() => {}); return; } // left the class meanwhile
       wakeLock = lock;
       wakeLockWorking = true;
-      // The browser lets go of the lock whenever the page is hidden; only a
-      // release while the page is showing means the screen may time out.
-      lock.addEventListener?.("release", () => { if (!document.hidden && wakeLock === lock) wakeLockWorking = false; });
-    } catch { wakeLockWorking = false; /* not allowed now */ }
+      // A release while the page is showing means the screen may time out again.
+      lock.addEventListener?.("release", () => {
+        if (wakeLock !== lock) return;
+        if (!document.hidden) wakeLockWorking = false;
+        reportAwake();
+      });
+      reportAwake();
+    }, () => { asking = null; wakeLockWorking = false; reportAwake(); });
+    return asking;
+  }
+  const awakeNow = () => !!(wakeLock && !wakeLock.released);
+  window.addEventListener("pointerdown", () => { if (session && !awakeNow()) keepAwake(); }, { capture: true, passive: true });
+  window.addEventListener("keydown", () => { if (session && !awakeNow()) keepAwake(); }, { capture: true });
+  document.addEventListener("visibilitychange", () => { if (session && !document.hidden) keepAwake(); });
+
+  // Tells the instructor page whether this student's screen is kept on. Sent
+  // on its own and allowed to fail, so a database whose rules predate the
+  // "awake" field keeps working (the instructor just sees no badge).
+  let awakeSent = null;
+  function reportAwake() {
+    if (!session || asking || document.hidden) return; // asking: wait for the answer; hidden: the lock is always off, and that is expected
+    const awake = awakeNow();
+    if (awake === awakeSent) return;
+    awakeSent = awake;
+    const { fb, me } = session;
+    fb.update(me, { awake }).catch(() => { awakeSent = null; });
   }
 
   // ---------- state changes ----------
@@ -248,7 +288,7 @@ export function createClassroom(core) {
     if (session) {
       body.append(
         h("p", {}, "You are in class ", h("b", {}, session.code), " as ", h("b", {}, session.name), "."),
-        h("p", { class: "small muted" }, "Your instructor can see when you leave this page or switch to another app, and for how long, and when your screen turns off. Your calculations are not sent."),
+        h("p", { class: "small muted" }, "Your screen stays on while you are in the class. Your instructor can see when you leave this page or switch to another app, and for how long, and when your screen turns off. Your calculations are not sent."),
         document.fullscreenEnabled ? h("button", { class: "btn", onclick: () => { document.documentElement.requestFullscreen?.().catch(() => {}); classPanel.close(); } }, "Go full screen") : null,
         h("p", {}),
         h("button", { class: "btn danger small", onclick: async () => { if (confirm("Leave this class? Your instructor will see that you left.")) { await leave(); renderPanel(body); } } }, "Leave class"));
@@ -265,13 +305,15 @@ export function createClassroom(core) {
       msg.textContent = "";
       go.disabled = true; go.textContent = "Joining…";
       try {
-        screenWatch.ask(); // must start inside the tap, before any await
+        screenWatch.ask(); // these two must start inside the tap, before any await
+        joining = true;
+        keepAwake();
         await join(code.value, name.value);
         if (!isTouch()) document.documentElement.requestFullscreen?.().catch(() => {});
         classPanel.close();
       } catch (err) {
         msg.textContent = err.message || String(err);
-      } finally { go.disabled = false; go.textContent = "Join"; }
+      } finally { joining = false; if (!session) leave({ forget: false }); go.disabled = false; go.textContent = "Join"; }
     } },
       h("label", {}, "Class code", code),
       h("label", {}, "Your name", name),
